@@ -37,7 +37,7 @@ Double-click it and YT2MP3 opens in your browser. FFmpeg and Deno are built in, 
 
 * **Windows:** a small black window shows that YT2MP3 is running. Close it to quit.
   On first start, if "Windows protected your PC" appears, click **More info → Run anyway**.
-  The first start takes a few seconds while the app unpacks itself.
+  Each start takes 10–30 seconds while the app unpacks itself; a "Starting…" window shows meanwhile.
 * **Mac:** unzip, drag **YT2MP3** into Applications and open it. It runs in the background with no Dock icon,
   so quit it from ⚙️ Settings → **Quit YT2MP3 now**. It also quits by itself 15 minutes after you close the tab.
   On first start, if macOS says the app "cannot be opened" or "could not be verified", go to

@@ -741,6 +741,15 @@ def random_port(host: str) -> int:
         return s.getsockname()[1]
 
 
+def close_splash():
+    """Close the Windows .exe's "Starting..." splash (only exists in that build)."""
+    try:
+        import pyi_splash  # type: ignore[import-not-found]
+        pyi_splash.close()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def main():
     global DESKTOP_MODE
 
@@ -759,6 +768,7 @@ def main():
         # Already running (e.g. double-clicked twice)? Just open it in the browser.
         for p in range(port, port + 10):
             if existing_instance(p):
+                close_splash()
                 print(f"YT2MP3 is already running at http://127.0.0.1:{p}/")
                 if not os.environ.get("YT2MP3_NO_BROWSER"):
                     webbrowser.open(f"http://127.0.0.1:{p}/")
@@ -773,6 +783,7 @@ def main():
         print("WARNING: no JavaScript runtime (deno/node/bun) found - YouTube downloads may fail. "
               "Install with: pip install \"yt-dlp[default,deno]\"")
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{port}/"
+    close_splash()
     print(f"YT2MP3 is running at {url}")
     if DESKTOP_MODE:
         print("Your browser will open now. Keep this window open while converting; close it to quit.")

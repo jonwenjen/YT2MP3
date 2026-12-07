@@ -125,6 +125,35 @@ def make_icons() -> Path | None:
     return out
 
 
+def make_splash() -> Path | None:
+    """Splash shown by the Windows .exe while it unpacks itself (takes a few seconds)."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        return None
+    w, h = 480, 150
+    img = Image.new("RGB", (w, h), (23, 26, 33))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([24, 35, 104, 115], radius=18, fill=(229, 50, 45))
+    d.rectangle([66, 52, 74, 96], fill="white")
+    d.polygon([(66, 52), (92, 52), (92, 66), (74, 66)], fill="white")
+    d.ellipse([46, 86, 76, 108], fill="white")
+
+    def font(size):
+        for name in ("segoeuib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"):
+            try:
+                return ImageFont.truetype(name, size)
+            except OSError:
+                pass
+        return ImageFont.load_default()
+
+    d.text((124, 45), "YT2MP3", fill="white", font=font(30))
+    d.text((124, 88), "Starting... your browser will open soon", fill=(152, 162, 179), font=font(15))
+    out = BUILD / "splash.png"
+    img.save(out)
+    return out
+
+
 def pyinstaller(icon: Path | None):
     sep = os.pathsep
     args = [
@@ -140,6 +169,8 @@ def pyinstaller(icon: Path | None):
         args += ["--windowed", "--osx-bundle-identifier", "io.github.yt2mp3"]
     else:
         args += ["--onefile", "--console"]
+        if IS_WIN and (splash := make_splash()):
+            args += ["--splash", str(splash)]
     log("Running PyInstaller")
     subprocess.run(args, check=True)
 
