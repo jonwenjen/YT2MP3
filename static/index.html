@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YT2MP3 — YouTube to high-quality MP3</title>
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎵</text></svg>">
+<style>
+  :root {
+    --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f0f2f5; --border: #dfe3e8;
+    --text: #15181d; --muted: #5f6b7a; --accent: #e5322d; --accent-hover: #c92521;
+    --accent-soft: #fde8e7; --ok: #13804b; --ok-soft: #e3f5ec; --err: #c0262d; --err-soft: #fde8e9;
+    --radius: 14px; --shadow: 0 1px 2px rgba(16,24,40,.05), 0 4px 16px rgba(16,24,40,.06);
+  }
+  [data-theme="dark"] {
+    --bg: #0f1115; --surface: #171a21; --surface-2: #1f232c; --border: #2b303b;
+    --text: #e9edf2; --muted: #98a2b3; --accent: #ff4d47; --accent-hover: #ff6b66;
+    --accent-soft: #3a1c1c; --ok: #3fcf8e; --ok-soft: #12291f; --err: #ff6b6b; --err-soft: #331a1c;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 20px 16px 60px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 20px; letter-spacing: -.02em; }
+  .logo-mark { width: 34px; height: 34px; border-radius: 9px; background: var(--accent); display: grid; place-items: center; color: #fff; }
+  .logo small { font-weight: 500; color: var(--muted); font-size: 13px; letter-spacing: 0; }
+  .icon-btn { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; width: 38px; height: 38px; cursor: pointer; display: grid; place-items: center; }
+  .icon-btn:hover { background: var(--surface-2); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; }
+  .card + .card, section { margin-top: 18px; }
+  h1 { font-size: 26px; letter-spacing: -.02em; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .url-row { display: flex; gap: 8px; }
+  textarea#url {
+    flex: 1; resize: none; min-height: 48px; max-height: 180px; padding: 12px 14px; border-radius: 11px;
+    border: 1.5px solid var(--border); background: var(--surface-2); outline: none; line-height: 1.45;
+  }
+  textarea#url:focus { border-color: var(--accent); background: var(--surface); }
+  .btn { border: 1px solid var(--border); background: var(--surface); padding: 10px 14px; border-radius: 10px; cursor: pointer; font-weight: 600; white-space: nowrap; }
+  .btn:hover { background: var(--surface-2); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn.primary:disabled { opacity: .55; cursor: not-allowed; }
+  .btn.small { padding: 6px 10px; font-size: 13px; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+  .btn.ghost:hover { background: var(--surface-2); color: var(--text); }
+  .convert-btn { width: 100%; margin-top: 16px; padding: 14px; font-size: 16px; }
+  .hint { color: var(--muted); font-size: 13px; }
+  .msg { margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 14px; display: none; }
+  .msg.show { display: block; }
+  .msg.error { background: var(--err-soft); color: var(--err); }
+  .msg.info { background: var(--surface-2); color: var(--muted); }
+
+  .preview { display: none; margin-top: 14px; gap: 14px; }
+  .preview.show { display: flex; }
+  .thumb { position: relative; flex: 0 0 200px; aspect-ratio: 16/9; border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb .badge { position: absolute; right: 6px; bottom: 6px; background: rgba(0,0,0,.78); color: #fff; font-size: 12px; padding: 1px 6px; border-radius: 5px; font-weight: 600; }
+  .pv-body { min-width: 0; flex: 1; }
+  .pv-title { font-weight: 650; font-size: 16px; margin: 0 0 2px; overflow-wrap: anywhere; }
+  .pv-meta { color: var(--muted); font-size: 13px; }
+  .pl-list { margin: 8px 0 0; padding: 0; list-style: none; max-height: 150px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
+  .pl-list li { padding: 5px 10px; display: flex; gap: 8px; border-bottom: 1px solid var(--border); }
+  .pl-list li:last-child { border-bottom: 0; }
+  .pl-list .n { color: var(--muted); width: 26px; flex: none; text-align: right; }
+  .pl-list .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pl-list .d { color: var(--muted); flex: none; }
+  .skeleton { background: linear-gradient(90deg, var(--surface-2), var(--border), var(--surface-2)); background-size: 200% 100%; animation: sk 1.2s infinite; border-radius: 6px; }
+  @keyframes sk { to { background-position: -200% 0; } }
+
+  .options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 16px; }
+  .field label, .field .label { display: block; font-size: 12px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 5px; }
+  .field input[type=text], .field input[type=number], .field select {
+    width: 100%; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface-2); outline: none;
+  }
+  .field input:focus, .field select:focus { border-color: var(--accent); }
+  .row2 { display: flex; gap: 8px; }
+  .checks { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
+  .chk { display: inline-flex; align-items: center; gap: 8px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 999px; cursor: pointer; font-size: 14px; user-select: none; background: var(--surface); }
+  .chk:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .chk input { accent-color: var(--accent); margin: 0; }
+  .chk[hidden] { display: none; }
+  details.more { grid-column: 1 / -1; border-top: 1px dashed var(--border); padding-top: 10px; }
+  details.more summary { cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 600; }
+  details.more .options { margin-top: 10px; }
+
+  .jobs { display: flex; flex-direction: column; gap: 10px; }
+  .job { display: flex; gap: 12px; align-items: center; padding: 12px; }
+  .job .jthumb { width: 96px; flex: none; aspect-ratio: 16/9; border-radius: 8px; background: var(--surface-2) center/cover no-repeat; }
+  .job .jbody { flex: 1; min-width: 0; }
+  .job .jtitle { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .job .jstage { font-size: 13px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; }
+  .job.error .jstage { color: var(--err); }
+  .job.done .jstage { color: var(--ok); }
+  .bar { height: 6px; background: var(--surface-2); border-radius: 99px; overflow: hidden; margin-top: 7px; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .4s ease; }
+  .job.done .bar > i { background: var(--ok); }
+  .job.queued .bar > i { width: 100% !important; opacity: .25; animation: pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity: .1; } }
+  .job .jactions { display: flex; gap: 6px; flex: none; }
+  .empty { color: var(--muted); font-size: 14px; text-align: center; padding: 18px; }
+
+  .history { list-style: none; margin: 0; padding: 0; }
+  .history li { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--border); font-size: 14px; }
+  .history li:last-child { border-bottom: 0; }
+  .history .ht { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .history .hd { color: var(--muted); font-size: 12px; flex: none; }
+
+  dialog { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); padding: 0; width: min(520px, 92vw); box-shadow: var(--shadow); }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  .dlg-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+  .dlg-head h3 { margin: 0; font-size: 17px; }
+  .dlg-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 18px; }
+  .dlg-body h4 { margin: 0 0 4px; font-size: 14px; }
+  .dlg-body p { margin: 0 0 8px; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 650; }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.err { background: var(--err-soft); color: var(--err); }
+  .bookmarklet { display: inline-block; padding: 7px 12px; border-radius: 9px; background: var(--accent); color: #fff; text-decoration: none; font-weight: 650; font-size: 14px; }
+  footer { margin-top: 30px; text-align: center; color: var(--muted); font-size: 12.5px; }
+  kbd { font: 12px ui-monospace, monospace; background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+
+  @media (max-width: 620px) {
+    .preview.show { flex-direction: column; }
+    .thumb { flex-basis: auto; width: 100%; }
+    .options { grid-template-columns: 1fr; }
+    .job .jthumb { display: none; }
+    .url-row { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">
+      <div class="logo-mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>
+      </div>
+      <div>YT2MP3 <small>high-quality audio</small></div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="icon-btn" id="themeBtn" title="Toggle light/dark theme" aria-label="Toggle theme">🌓</button>
+      <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings">⚙️</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="card">
+      <h1>YouTube → MP3</h1>
+      <p class="sub">Paste a video or playlist link. You get an MP3 up to 320&nbsp;kbps, with tags, chapters and cover art embedded.</p>
+
+      <div class="url-row">
+        <textarea id="url" rows="1" placeholder="https://www.youtube.com/watch?v=…   (one link per line for batch)" spellcheck="false" autocomplete="off"></textarea>
+        <button class="btn" id="pasteBtn" title="Paste from clipboard">📋 Paste</button>
+      </div>
+      <div class="msg" id="msg"></div>
+
+      <!-- Preview -->
+      <div class="preview" id="preview">
+        <div class="thumb"><img id="pvThumb" alt=""><span class="badge" id="pvDur" hidden></span></div>
+        <div class="pv-body">
+          <p class="pv-title" id="pvTitle"></p>
+          <div class="pv-meta" id="pvMeta"></div>
+          <ul class="pl-list" id="pvList" hidden></ul>
+        </div>
+      </div>
+
+      <div class="options">
+        <div class="field">
+          <label for="quality">MP3 quality</label>
+          <select id="quality">
+            <option value="320">320 kbps CBR (maximum)</option>
+            <option value="v0">VBR V0 (~245 kbps, smaller)</option>
+            <option value="256">256 kbps CBR</option>
+            <option value="192">192 kbps CBR</option>
+            <option value="128">128 kbps CBR</option>
+          </select>
+        </div>
+        <div class="field" id="limitField" hidden>
+          <label for="limit">Playlist: max tracks</label>
+          <input type="number" id="limit" min="1" value="50">
+        </div>
+
+        <div class="checks">
+          <label class="chk" id="chkPlaylistWrap" hidden><input type="checkbox" id="optPlaylist"> Whole playlist (ZIP)</label>
+          <label class="chk" title="Embed the video thumbnail as album art"><input type="checkbox" id="optThumb" checked> Cover art</label>
+          <label class="chk" title="Use SponsorBlock to cut sponsors, intros, outros, self-promo and non-music sections"><input type="checkbox" id="optSponsor"> Remove non-music parts</label>
+          <label class="chk" id="chkSplitWrap" hidden title="One MP3 per chapter, delivered as a ZIP"><input type="checkbox" id="optSplit"> Split by chapters</label>
+        </div>
+
+        <details class="more" id="moreBox">
+          <summary>Trim &amp; edit tags</summary>
+          <div class="options">
+            <div class="field">
+              <span class="label">Trim (optional)</span>
+              <div class="row2">
+                <input type="text" id="trimStart" placeholder="start  e.g. 0:15" aria-label="Trim start">
+                <input type="text" id="trimEnd" placeholder="end  e.g. 3:42" aria-label="Trim end">
+              </div>
+            </div>
+            <div class="field">
+              <label for="tagTitle">Title</label>
+              <input type="text" id="tagTitle" placeholder="from video">
+            </div>
+            <div class="field">
+              <label for="tagArtist">Artist</label>
+              <input type="text" id="tagArtist" placeholder="from video / channel">
+            </div>
+            <div class="field">
+              <label for="tagAlbum">Album</label>
+              <input type="text" id="tagAlbum" placeholder="optional">
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <button class="btn primary convert-btn" id="convertBtn">⬇ Convert to MP3</button>
+      <p class="hint" style="margin:8px 0 0;text-align:center">
+        Tip: <kbd>Ctrl</kbd>+<kbd>Enter</kbd> converts. You can add more links while others are converting.
+      </p>
+    </div>
+
+    <section>
+      <h2>Queue <button class="btn ghost small" id="clearDoneBtn">Clear finished</button></h2>
+      <div class="jobs" id="jobs"><div class="card empty">No conversions yet.</div></div>
+    </section>
+
+    <section class="card">
+      <h2>History <button class="btn ghost small" id="clearHistBtn">Clear</button></h2>
+      <ul class="history" id="history"></ul>
+    </section>
+  </main>
+
+  <footer>
+    Download only content you own or have permission to use. This tool runs on your own server, and finished files are deleted automatically.
+  </footer>
+</div>
+
+<dialog id="settings">
+  <div class="dlg-head"><h3>Settings</h3><button class="icon-btn" id="closeSettings" aria-label="Close">✕</button></div>
+  <div class="dlg-body">
+    <div>
+      <h4>Downloads</h4>
+      <label class="chk"><input type="checkbox" id="optAuto" checked> Save the file automatically when it's ready</label>
+    </div>
+    <div>
+      <h4>YouTube cookies <span id="cookieState"></span></h4>
+      <p class="hint">YouTube sometimes asks servers to "sign in to confirm you're not a bot", or blocks age-restricted videos. To fix this, export a <b>cookies.txt</b> (Netscape format) from a browser that is signed in to YouTube, for example with the "Get cookies.txt LOCALLY" extension, and upload it here. It is stored only on this server.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input type="file" id="cookieFile" accept=".txt,text/plain" hidden>
+        <button class="btn small" id="cookieUpload">Upload cookies.txt</button>
+        <button class="btn small ghost" id="cookieRemove">Remove</button>
+      </div>
+    </div>
+    <div>
+      <h4>Bookmarklet</h4>
+      <p class="hint">Drag this to your bookmarks bar. Click it on any YouTube page to open that video here.</p>
+      <a class="bookmarklet" id="bookmarklet" href="#">🎵 Send to YT2MP3</a>
+    </div>
+    <div>
+      <h4>Server</h4>
+      <div class="hint" id="serverInfo">…</div>
+    </div>
+  </div>
+</dialog>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const LS = {
+    get: (k, d) => { try { return JSON.parse(localStorage.getItem('yt2mp3.' + k)) ?? d; } catch { return d; } },
+    set: (k, v) => localStorage.setItem('yt2mp3.' + k, JSON.stringify(v)),
+  };
+
+  // ---------------------------------------------------------------- utils
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const fmtDur = (s) => {
+    if (s == null) return '';
+    s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = s % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(sec).padStart(2, '0');
+  };
+  const fmtSize = (b) => b == null ? '' : b > 1e9 ? (b / 1e9).toFixed(2) + ' GB' : (b / 1e6).toFixed(1) + ' MB';
+  const fmtSpeed = (b) => b ? (b > 1e6 ? (b / 1e6).toFixed(1) + ' MB/s' : (b / 1e3).toFixed(0) + ' kB/s') : '';
+  const isYtUrl = (s) => /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(s.trim());
+  const splitUrls = (text) => text.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, {
+      headers: opts.body && !(opts.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {},
+      ...opts,
+      body: opts.body && !(opts.body instanceof FormData) ? JSON.stringify(opts.body) : opts.body,
+    });
+    let data = null;
+    try { data = await res.json(); } catch {}
+    if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
+    return data;
+  }
+
+  function showMsg(text, kind = 'error') {
+    const m = $('msg');
+    m.className = 'msg' + (text ? ' show ' + kind : '');
+    m.textContent = text || '';
+  }
+
+  // ---------------------------------------------------------------- theme
+  const applyTheme = (t) => { document.documentElement.dataset.theme = t; LS.set('theme', t); };
+  applyTheme(LS.get('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  $('themeBtn').onclick = () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+
+  // ---------------------------------------------------------------- persisted options
+  const optIds = ['quality', 'optThumb', 'optSponsor', 'optAuto'];
+  for (const id of optIds) {
+    const el = $(id), saved = LS.get('opt.' + id, null);
+    if (saved !== null) el.type === 'checkbox' ? (el.checked = saved) : (el.value = saved);
+    el.addEventListener('change', () => LS.set('opt.' + id, el.type === 'checkbox' ? el.checked : el.value));
+  }
+
+  // ---------------------------------------------------------------- preview
+  const urlBox = $('url');
+  let preview = null;          // last info response
+  let previewSeq = 0;
+  let previewTimer = null;
+
+  function autosize() { urlBox.style.height = 'auto'; urlBox.style.height = Math.min(urlBox.scrollHeight + 2, 180) + 'px'; }
+
+  function resetPreview() {
+    preview = null;
+    $('preview').classList.remove('show');
+    $('chkPlaylistWrap').hidden = true;
+    $('chkSplitWrap').hidden = true;
+    $('limitField').hidden = true;
+    $('optPlaylist').checked = false;
+    $('optSplit').checked = false;
+    for (const id of ['tagTitle', 'tagArtist', 'tagAlbum', 'trimStart', 'trimEnd']) $(id).value = '';
+    $('tagTitle').placeholder = 'from video';
+    $('tagArtist').placeholder = 'from video / channel';
+    $('tagAlbum').placeholder = 'optional';
+    $('trimEnd').placeholder = 'end  e.g. 3:42';
+    $('moreBox').hidden = false;
+  }
+
+  function renderSkeleton() {
+    $('preview').classList.add('show');
+    $('pvThumb').removeAttribute('src');
+    $('pvThumb').parentElement.classList.add('skeleton');
+    $('pvDur').hidden = true;
+    $('pvTitle').innerHTML = '<span class="skeleton" style="display:inline-block;width:70%;height:18px"></span>';
+    $('pvMeta').innerHTML = '<span class="skeleton" style="display:inline-block;width:40%;height:12px"></span>';
+    $('pvList').hidden = true;
+  }
+
+  function renderPreview(info) {
+    preview = info;
+    const thumbBox = $('pvThumb').parentElement;
+    thumbBox.classList.remove('skeleton');
+    if (info.thumbnail) $('pvThumb').src = info.thumbnail; else $('pvThumb').removeAttribute('src');
+    $('pvTitle').textContent = info.title || 'Untitled';
+    const isPl = info.type === 'playlist';
+    if (isPl) {
+      $('pvDur').hidden = false; $('pvDur').textContent = `${info.count} tracks`;
+      $('pvMeta').textContent = [info.uploader, 'Playlist'].filter(Boolean).join(' · ');
+      $('pvList').hidden = false;
+      $('pvList').innerHTML = info.entries.map((e, i) =>
+        `<li><span class="n">${i + 1}</span><span class="t">${esc(e.title)}</span><span class="d">${fmtDur(e.duration)}</span></li>`).join('');
+      $('limitField').hidden = false;
+      $('limit').value = Math.min(info.count || 50, Number($('limit').max) || 100);
+      $('moreBox').hidden = true;
+      $('chkSplitWrap').hidden = true;
+    } else {
+      $('pvDur').hidden = !info.duration; $('pvDur').textContent = fmtDur(info.duration);
+      const meta = [info.uploader];
+      if (info.chapters?.length) meta.push(`${info.chapters.length} chapters`);
+      if (info.is_live) meta.push('🔴 live — cannot convert until it ends');
+      $('pvMeta').textContent = meta.filter(Boolean).join(' · ');
+      $('pvList').hidden = true;
+      $('chkPlaylistWrap').hidden = !info.has_playlist;
+      $('chkSplitWrap').hidden = !(info.chapters?.length > 1);
+      $('tagTitle').placeholder = info.track || info.title || 'from video';
+      $('tagArtist').placeholder = info.artist || info.uploader || 'from video / channel';
+      $('tagAlbum').placeholder = info.album || 'optional';
+      $('trimEnd').placeholder = info.duration ? `end  e.g. ${fmtDur(info.duration)}` : 'end  e.g. 3:42';
+    }
+  }
+
+  async function loadPreview(force = false) {
+    const urls = splitUrls(urlBox.value);
+    showMsg('');
+    if (urls.length !== 1) {
+      resetPreview();
+      if (urls.length > 1) showMsg(`${urls.length} links. Each one is queued with the options below.`, 'info');
+      return;
+    }
+    if (!isYtUrl(urls[0]) && !force) { resetPreview(); return; }
+    if (preview && preview.url === urls[0] && !force) return;
+    const seq = ++previewSeq;
+    resetPreview();
+    renderSkeleton();
+    try {
+      const info = await api('/api/info', { method: 'POST', body: { url: urls[0], playlist: $('optPlaylist').checked } });
+      if (seq !== previewSeq) return;
+      info.url = urls[0];
+      renderPreview(info);
+    } catch (e) {
+      if (seq !== previewSeq) return;
+      resetPreview();
+      showMsg(e.message);
+    }
+  }
+
+  urlBox.addEventListener('input', () => {
+    autosize();
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(loadPreview, 450);
+  });
+  urlBox.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey || splitUrls(urlBox.value).length <= 1) && !e.shiftKey) {
+      e.preventDefault(); convert();
+    }
+  });
+  $('pasteBtn').onclick = async () => {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (t) { urlBox.value = t.trim(); autosize(); loadPreview(); }
+    } catch { urlBox.focus(); showMsg('Clipboard access was blocked. Press Ctrl+V in the box instead.', 'info'); }
+  };
+  // Toggling "whole playlist" re-fetches the preview as a playlist (or back to the video).
+  $('optPlaylist').addEventListener('change', async () => {
+    const on = $('optPlaylist').checked;
+    const url = splitUrls(urlBox.value)[0];
+    if (!url) return;
+    const seq = ++previewSeq;
+    renderSkeleton();
+    try {
+      const info = await api('/api/info', { method: 'POST', body: { url, playlist: on } });
+      if (seq !== previewSeq) return;
+      info.url = url;
+      renderPreview(info);
+      $('chkPlaylistWrap').hidden = false;
+      $('optPlaylist').checked = on;
+    } catch (e) { showMsg(e.message); }
+  });
+
+  // ---------------------------------------------------------------- convert
+  async function convert() {
+    const urls = splitUrls(urlBox.value);
+    if (!urls.length) { showMsg('Paste a YouTube link first.'); urlBox.focus(); return; }
+    if (preview?.is_live) { showMsg("Live streams can't be converted until they finish."); return; }
+    const single = urls.length === 1 && preview && preview.url === urls[0];
+    const isPl = single && preview.type === 'playlist';
+    const base = {
+      quality: $('quality').value,
+      embed_thumbnail: $('optThumb').checked,
+      sponsorblock: $('optSponsor').checked,
+    };
+    $('convertBtn').disabled = true;
+    showMsg('');
+    let ok = 0;
+    for (const url of urls) {
+      const body = { ...base, url };
+      if (single) {
+        body.display_title = preview.title;
+        body.thumbnail = preview.thumbnail;
+        body.playlist = isPl || $('optPlaylist').checked;
+        if (body.playlist) body.limit = Number($('limit').value) || undefined;
+        else {
+          body.split_chapters = $('optSplit').checked;
+          body.trim_start = $('trimStart').value;
+          body.trim_end = $('trimEnd').value;
+          const tags = { title: $('tagTitle').value.trim(), artist: $('tagArtist').value.trim(), album: $('tagAlbum').value.trim() };
+          if (tags.title || tags.artist || tags.album) Object.assign(body, tags, { custom_tags: true });
+        }
+      }
+      try {
+        const job = await api('/api/jobs', { method: 'POST', body });
+        addJob(job);
+        addHistory({ url, title: (single && (body.title || preview.title)) || url, thumbnail: single ? preview.thumbnail : null });
+        ok++;
+      } catch (e) {
+        showMsg(urls.length > 1 ? `${url}: ${e.message}` : e.message);
+      }
+    }
+    $('convertBtn').disabled = false;
+    if (ok === urls.length) { urlBox.value = ''; autosize(); resetPreview(); }
+  }
+  $('convertBtn').onclick = convert;
+
+  // ---------------------------------------------------------------- jobs
+  let jobs = LS.get('jobs', []);          // [{id, ...lastKnownState}]
+  const downloaded = new Set(LS.get('downloaded', []));
+  let pollTimer = null;
+
+  const saveJobs = () => LS.set('jobs', jobs.slice(0, 50));
+  function addJob(job) { jobs.unshift(job); saveJobs(); renderJobs(); schedulePoll(0); }
+
+  function triggerDownload(job) {
+    const a = document.createElement('a');
+    a.href = `/api/jobs/${job.id}/file`;
+    a.download = job.filename || '';
+    document.body.appendChild(a); a.click(); a.remove();
+    downloaded.add(job.id);
+    LS.set('downloaded', [...downloaded].slice(-200));
+  }
+
+  function renderJobs() {
+    const box = $('jobs');
+    if (!jobs.length) { box.innerHTML = '<div class="card empty">No conversions yet.</div>'; return; }
+    box.innerHTML = jobs.map((j) => {
+      const pct = Math.round((j.progress || 0) * 100);
+      let stage = esc(j.stage || j.status);
+      const extras = [];
+      if (j.status === 'running') {
+        extras.push(pct + '%');
+        if (j.item_count > 1) extras.push(`track ${j.item_index}/${j.item_count}`);
+        if (j.speed) extras.push(fmtSpeed(j.speed));
+        if (j.eta) extras.push(`${fmtDur(j.eta)} left`);
+      }
+      if (j.status === 'done') { stage = '✓ Ready'; extras.push(esc(j.filename), fmtSize(j.size)); }
+      if (j.status === 'error') stage = '⚠ ' + esc(j.error || 'Failed');
+      if (j.status === 'gone') stage = 'Expired on the server';
+      const actions = [];
+      if (j.status === 'done') actions.push(`<button class="btn small primary" data-act="dl" data-id="${j.id}">Download</button>`);
+      if (j.status === 'error' || j.status === 'gone' || j.status === 'cancelled') actions.push(`<button class="btn small" data-act="retry" data-id="${j.id}" title="Convert again">↻</button>`);
+      actions.push(`<button class="btn small ghost" data-act="rm" data-id="${j.id}" title="${['queued', 'running'].includes(j.status) ? 'Cancel' : 'Remove'}">✕</button>`);
+      return `<div class="card job ${esc(j.status)}">
+        <div class="jthumb" style="${j.thumbnail ? `background-image:url('${esc(j.thumbnail)}')` : ''}"></div>
+        <div class="jbody">
+          <div class="jtitle" title="${esc(j.title)}">${esc(j.title)}</div>
+          <div class="jstage"><span>${stage}</span>${extras.filter(Boolean).map((x) => `<span>· ${x}</span>`).join('')}</div>
+          <div class="bar"><i style="width:${j.status === 'done' ? 100 : pct}%"></i></div>
+        </div>
+        <div class="jactions">${actions.join('')}</div>
+      </div>`;
+    }).join('');
+  }
+
+  $('jobs').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act]'); if (!b) return;
+    const j = jobs.find((x) => x.id === b.dataset.id); if (!j) return;
+    if (b.dataset.act === 'dl') triggerDownload(j);
+    if (b.dataset.act === 'rm') {
+      try { await api(`/api/jobs/${j.id}`, { method: 'DELETE' }); } catch {}
+      jobs = jobs.filter((x) => x.id !== j.id); saveJobs(); renderJobs();
+    }
+    if (b.dataset.act === 'retry') {
+      urlBox.value = j.url; autosize(); await loadPreview(true); window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  });
+  $('clearDoneBtn').onclick = async () => {
+    const finished = jobs.filter((j) => !['queued', 'running'].includes(j.status));
+    await Promise.all(finished.map((j) => api(`/api/jobs/${j.id}`, { method: 'DELETE' }).catch(() => {})));
+    jobs = jobs.filter((j) => ['queued', 'running'].includes(j.status)); saveJobs(); renderJobs();
+  };
+
+  function schedulePoll(delay = 900) { clearTimeout(pollTimer); pollTimer = setTimeout(poll, delay); }
+  async function poll() {
+    const active = jobs.filter((j) => ['queued', 'running'].includes(j.status) || (j.status === 'done' && !j._checked));
+    if (!active.length) return;
+    try {
+      const fresh = await api('/api/jobs?ids=' + active.map((j) => j.id).join(','));
+      const byId = Object.fromEntries(fresh.map((j) => [j.id, j]));
+      for (const j of active) {
+        const f = byId[j.id];
+        const idx = jobs.indexOf(j);
+        if (!f) { jobs[idx] = { ...j, status: 'gone', _checked: true }; continue; }
+        jobs[idx] = { ...j, ...f, _checked: true };
+        if (f.status === 'done' && j.status !== 'done' && $('optAuto').checked && !downloaded.has(f.id)) triggerDownload(f);
+      }
+      saveJobs(); renderJobs();
+    } catch { /* server restarting, try again */ }
+    if (jobs.some((j) => ['queued', 'running'].includes(j.status))) schedulePoll();
+  }
+
+  // ---------------------------------------------------------------- history
+  function addHistory(item) {
+    const h = LS.get('history', []).filter((x) => x.url !== item.url);
+    h.unshift({ ...item, at: Date.now() });
+    LS.set('history', h.slice(0, 30)); renderHistory();
+  }
+  function renderHistory() {
+    const h = LS.get('history', []);
+    $('history').innerHTML = h.length ? h.map((x, i) => `<li>
+      <span class="ht" title="${esc(x.url)}">${esc(x.title)}</span>
+      <span class="hd">${new Date(x.at).toLocaleDateString()}</span>
+      <button class="btn small ghost" data-i="${i}" title="Load this link again">↻</button></li>`).join('')
+      : '<li class="hint" style="justify-content:center">Converted links show up here.</li>';
+  }
+  $('history').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-i]'); if (!b) return;
+    const x = LS.get('history', [])[b.dataset.i]; if (!x) return;
+    urlBox.value = x.url; autosize(); loadPreview(true); window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+  $('clearHistBtn').onclick = () => { LS.set('history', []); renderHistory(); };
+
+  // ---------------------------------------------------------------- settings
+  async function refreshStatus() {
+    try {
+      const s = await api('/api/status');
+      $('cookieState').innerHTML = s.cookies ? '<span class="pill ok">loaded</span>' : '<span class="pill err">none</span>';
+      $('serverInfo').innerHTML = `FFmpeg: ${s.ffmpeg ? '<span class="pill ok">found</span>' : '<span class="pill err">missing</span>'}
+        · yt-dlp ${esc(s.yt_dlp)} · ${s.max_concurrent} at a time · files kept ${Math.round(s.file_ttl / 60)} min`;
+      $('limit').max = s.max_playlist_items;
+      if (!s.ffmpeg) showMsg('FFmpeg is not installed on the server, so MP3 conversion will fail.');
+    } catch { $('serverInfo').textContent = 'Server unreachable.'; }
+  }
+  $('settingsBtn').onclick = () => { refreshStatus(); $('settings').showModal(); };
+  $('closeSettings').onclick = () => $('settings').close();
+  $('settings').addEventListener('click', (e) => { if (e.target === $('settings')) $('settings').close(); });
+  $('cookieUpload').onclick = () => $('cookieFile').click();
+  $('cookieFile').onchange = async () => {
+    const f = $('cookieFile').files[0]; if (!f) return;
+    const fd = new FormData(); fd.append('file', f);
+    try { await api('/api/cookies', { method: 'POST', body: fd }); alert('Cookies saved.'); }
+    catch (e) { alert(e.message); }
+    $('cookieFile').value = ''; refreshStatus();
+  };
+  $('cookieRemove').onclick = async () => { await api('/api/cookies', { method: 'DELETE' }).catch(() => {}); refreshStatus(); };
+  $('bookmarklet').href = `javascript:void(open('${location.origin}/?url='+encodeURIComponent(location.href)))`;
+
+  // ---------------------------------------------------------------- init
+  renderJobs(); renderHistory(); refreshStatus();
+  jobs.forEach((j) => { j._checked = false; });
+  schedulePoll(0);
+  const qUrl = new URLSearchParams(location.search).get('url');
+  if (qUrl) { urlBox.value = qUrl; autosize(); loadPreview(true); history.replaceState(null, '', location.pathname); }
+  else urlBox.focus();
+})();
+</script>
+</body>
+</html>
