@@ -268,6 +268,11 @@
       <h4>Server</h4>
       <div class="hint" id="serverInfo">…</div>
     </div>
+    <div id="quitBox" hidden>
+      <h4>Desktop app</h4>
+      <p class="hint">YT2MP3 runs in the background while this tab is open. It closes by itself 15 minutes after you close the tab.</p>
+      <button class="btn small" id="quitBtn">Quit YT2MP3 now</button>
+    </div>
   </div>
 </dialog>
 
@@ -293,7 +298,7 @@
 
   async function api(path, opts = {}) {
     const res = await fetch(path, {
-      headers: opts.body && !(opts.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {},
+      headers: { 'X-YT2MP3': '1', ...(opts.body && !(opts.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}) },
       ...opts,
       body: opts.body && !(opts.body instanceof FormData) ? JSON.stringify(opts.body) : opts.body,
     });
@@ -603,10 +608,13 @@
     try {
       const s = await api('/api/status');
       $('cookieState').innerHTML = s.cookies ? '<span class="pill ok">loaded</span>' : '<span class="pill err">none</span>';
+      $('quitBox').hidden = !s.desktop;
       $('serverInfo').innerHTML = `FFmpeg: ${s.ffmpeg ? '<span class="pill ok">found</span>' : '<span class="pill err">missing</span>'}
+        · JS runtime: ${s.js_runtime ? '<span class="pill ok">' + esc(s.js_runtime) + '</span>' : '<span class="pill err">missing</span>'}
         · yt-dlp ${esc(s.yt_dlp)} · ${s.max_concurrent} at a time · files kept ${Math.round(s.file_ttl / 60)} min`;
       $('limit').max = s.max_playlist_items;
       if (!s.ffmpeg) showMsg('FFmpeg is not installed on the server, so MP3 conversion will fail.');
+      else if (!s.js_runtime) showMsg('No JavaScript runtime (Deno) was found, so YouTube downloads may fail. Run: pip install "yt-dlp[default,deno]"', 'info');
     } catch { $('serverInfo').textContent = 'Server unreachable.'; }
   }
   $('settingsBtn').onclick = () => { refreshStatus(); $('settings').showModal(); };
@@ -620,10 +628,17 @@
     catch (e) { alert(e.message); }
     $('cookieFile').value = ''; refreshStatus();
   };
+  $('quitBtn').onclick = async () => {
+    await api('/api/quit', { method: 'POST' }).catch(() => {});
+    document.body.innerHTML = '<div class="wrap"><div class="card empty">YT2MP3 has quit. You can close this tab.</div></div>';
+  };
   $('cookieRemove').onclick = async () => { await api('/api/cookies', { method: 'DELETE' }).catch(() => {}); refreshStatus(); };
   $('bookmarklet').href = `javascript:void(open('${location.origin}/?url='+encodeURIComponent(location.href)))`;
 
   // ---------------------------------------------------------------- init
+  // Tells the desktop app a tab is still open (it quits itself when none is).
+  const beat = () => api('/api/heartbeat', { method: 'POST' }).catch(() => {});
+  beat(); setInterval(beat, 60000);
   renderJobs(); renderHistory(); refreshStatus();
   jobs.forEach((j) => { j._checked = false; });
   schedulePoll(0);

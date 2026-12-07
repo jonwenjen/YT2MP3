@@ -1,0 +1,108 @@
+name: Build desktop apps
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - app.py
+      - static/**
+      - packaging/**
+      - requirements.txt
+      - .github/workflows/build.yml
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Weekly rebuild so the apps always ship the newest yt-dlp (YouTube changes often).
+    - cron: "23 4 * * 1"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -v
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+          - os: macos-latest
+            name: macOS Apple Silicon
+          - os: macos-15-intel
+            name: macOS Intel
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: pip install --upgrade -r requirements.txt pyinstaller pillow
+      - name: Build app
+        id: build
+        run: python packaging/build.py
+      - name: Smoke test (real conversion with the built app)
+        run: python packaging/smoke_test.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ steps.build.outputs.artifact }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          ls -la artifacts
+          TAG="v1.0.${{ github.run_number }}"
+          YTDLP=$(pip index versions yt-dlp 2>/dev/null | head -1 | sed 's/.*(\(.*\))/\1/')
+          cat > notes.md <<EOF
+          ## Download
+
+          | Your computer | File |
+          |---|---|
+          | **Windows 10/11** | [YT2MP3-Windows.exe](https://github.com/$REPO/releases/download/$TAG/YT2MP3-Windows.exe) |
+          | **Mac with Apple Silicon (M1–M5)** | [YT2MP3-macOS-AppleSilicon.zip](https://github.com/$REPO/releases/download/$TAG/YT2MP3-macOS-AppleSilicon.zip) |
+          | **Mac with Intel** | [YT2MP3-macOS-Intel.zip](https://github.com/$REPO/releases/download/$TAG/YT2MP3-macOS-Intel.zip) |
+
+          No Python or other installs are needed: FFmpeg and Deno are built in. Your browser opens the app automatically.
+
+          **First start on Windows:** if "Windows protected your PC" appears, click **More info → Run anyway**.
+
+          **First start on Mac:** unzip, drag **YT2MP3** to Applications and open it. If macOS says it "cannot be opened",
+          go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+
+          Built with yt-dlp ${YTDLP} from commit ${GITHUB_SHA::7}.
+          EOF
+          gh release create "$TAG" artifacts/* --repo "$REPO" --target "$GITHUB_SHA" \
+            --title "YT2MP3 $TAG" --notes-file notes.md --latest
+          # Keep only the 5 newest releases.
+          gh release list --repo "$REPO" --limit 100 --json tagName --jq '.[5:][].tagName' |
+            while read -r old; do gh release delete "$old" --repo "$REPO" --yes --cleanup-tag; done

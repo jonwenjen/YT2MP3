@@ -7,6 +7,7 @@ audio file, so they need no network access to YouTube.
 import functools
 import http.server
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -56,6 +57,11 @@ def test_validate_url_rejects_others(url, monkeypatch):
         yt2mp3.validate_url(url)
 
 
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
 def test_playlist_detection():
     assert yt2mp3.url_is_pure_playlist("https://www.youtube.com/playlist?list=PL123")
     assert not yt2mp3.url_is_pure_playlist("https://www.youtube.com/watch?v=a&list=PL123")
@@ -71,7 +77,35 @@ def test_friendly_error_bot_check():
 @pytest.fixture
 def client():
     yt2mp3.app.config["TESTING"] = True
-    return yt2mp3.app.test_client()
+    c = yt2mp3.app.test_client()
+    c.environ_base["HTTP_X_YT2MP3"] = "1"
+    return c
+
+
+def test_state_changing_requests_need_app_header():
+    c = yt2mp3.app.test_client()
+    assert c.post("/api/jobs", json={"url": "https://youtu.be/x"}).status_code == 403
+    assert c.post("/api/quit").status_code == 403
+    assert c.get("/api/status").status_code == 200
+
+
+def test_quit_refused_outside_desktop_mode(client):
+    assert client.post("/api/quit").status_code == 400
+
+
+def test_ydl_opts_use_bundled_tools(tmp_path, monkeypatch):
+    exe = yt2mp3.EXE
+    (tmp_path / f"ffmpeg{exe}").write_text("")
+    fake_deno = tmp_path / f"deno{exe}"
+    fake_deno.write_text("#!/bin/sh\necho 'deno 9.9.9 (stable)'\n")
+    fake_deno.chmod(0o755)
+    monkeypatch.setattr(yt2mp3, "BIN_DIR", tmp_path)
+    monkeypatch.setattr(yt2mp3, "_JS_RUNTIME_CACHE", [])
+    opts = yt2mp3.base_ydl_opts()
+    assert opts["ffmpeg_location"] == str(tmp_path)
+    assert opts["js_runtimes"]["deno"] == {"path": str(fake_deno)}
+    if os.name != "nt":
+        assert yt2mp3.find_js_runtime() == "deno 9.9.9 (bundled)"
 
 
 def test_index_served(client):
@@ -120,9 +154,9 @@ def media_server(tmp_path_factory):
         "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=20:sample_rate=44100",
         "-ac", "2", "-c:a", "aac", "-b:a", "160k", str(root / "song.m4a"),
     ], check=True)
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root))
-    handler.log_message = lambda *a, **k: None
+    handler = functools.partial(QuietHandler, directory=str(root))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server.handle_error = lambda *a: None  # cancelled downloads reset the connection
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
@@ -172,6 +206,20 @@ def test_convert_320_with_trim_and_tags(client, media_server, tmp_path, monkeypa
     assert tags["title"] == "My Song"
     assert tags["artist"] == "The Artist"
     assert tags["album"] == "Tests"
+
+
+@needs_ffmpeg
+def test_convert_with_bundled_bin_dir(client, media_server, tmp_path, monkeypatch):
+    """Desktop builds point yt-dlp at a bin/ folder (ffmpeg + ffprobe); conversion must work from it."""
+    for name in ("ffmpeg", "ffprobe"):
+        (tmp_path / name).symlink_to(shutil.which(name))
+    monkeypatch.setattr(yt2mp3, "BIN_DIR", tmp_path)
+    monkeypatch.setattr(yt2mp3, "ALLOW_ANY_SITE", True)
+    r = client.post("/api/jobs", json={"url": f"{media_server}/song.m4a", "quality": "192", "trim_end": "0:08"})
+    job = wait_for(client, r.get_json()["id"])
+    assert job["status"] == "done", job
+    info = ffprobe(yt2mp3.JOBS[job["id"]].file)
+    assert int(info["streams"][0]["bit_rate"]) == 192000
 
 
 @needs_ffmpeg

@@ -7,12 +7,19 @@ Run:  python app.py      then open http://127.0.0.1:8000
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
+import socket
+import subprocess
+import sys
+import sysconfig
 import threading
 import time
+import urllib.request
 import uuid
+import webbrowser
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -25,7 +32,25 @@ from yt_dlp.postprocessor.common import PostProcessor
 # --------------------------------------------------------------------------- config
 
 BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = Path(os.environ.get("YT2MP3_DATA_DIR", BASE_DIR / "data")).resolve()
+# When packaged with PyInstaller (the Windows .exe / macOS .app), files live in sys._MEIPASS.
+FROZEN = bool(getattr(sys, "frozen", False))
+BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", BASE_DIR))
+# Optional folder with ffmpeg, ffprobe and deno, shipped inside the desktop builds.
+BIN_DIR = Path(os.environ.get("YT2MP3_BIN_DIR", BUNDLE_DIR / "bin"))
+EXE = ".exe" if os.name == "nt" else ""
+
+
+def default_data_dir() -> Path:
+    if not FROZEN:
+        return BASE_DIR / "data"
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA", Path.home())) / "YT2MP3"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "YT2MP3"
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "YT2MP3"
+
+
+DATA_DIR = Path(os.environ.get("YT2MP3_DATA_DIR", default_data_dir())).resolve()
 JOBS_DIR = DATA_DIR / "jobs"
 COOKIES_FILE = Path(os.environ.get("YT2MP3_COOKIES_FILE", DATA_DIR / "cookies.txt"))
 
@@ -56,8 +81,12 @@ SPONSORBLOCK_CATEGORIES = ["sponsor", "selfpromo", "interaction", "intro", "outr
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 JOBS_DIR.mkdir(parents=True, exist_ok=True)
 
-app = Flask(__name__, static_folder=str(BASE_DIR / "static"), static_url_path="/static")
+app = Flask(__name__, static_folder=str(BUNDLE_DIR / "static"), static_url_path="/static")
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024  # cookie uploads only
+
+DESKTOP_MODE = False          # set by main() for the double-click desktop builds
+IDLE_EXIT_AFTER = 15 * 60     # desktop mode: quit when no browser tab has been open this long
+LAST_SEEN = time.time()
 
 # --------------------------------------------------------------------------- helpers
 
@@ -145,7 +174,48 @@ def base_ydl_opts() -> dict:
     }
     if COOKIES_FILE.is_file():
         opts["cookiefile"] = str(COOKIES_FILE)
+    if (BIN_DIR / f"ffmpeg{EXE}").is_file():
+        opts["ffmpeg_location"] = str(BIN_DIR)
+    # YouTube needs a JavaScript runtime (plus the yt-dlp-ejs package) to solve its
+    # download challenges. Use the bundled Deno if present, else any installed runtime.
+    bundled_deno = BIN_DIR / f"deno{EXE}"
+    opts["js_runtimes"] = {
+        "deno": {"path": str(bundled_deno)} if bundled_deno.is_file() else {},
+        "node": {},
+        "bun": {},
+    }
     return opts
+
+
+_JS_RUNTIME_CACHE: list = []
+
+
+def find_js_runtime() -> str | None:
+    """Name and version of the JavaScript runtime yt-dlp will use, e.g. 'deno 2.9.8 (bundled)'."""
+    if _JS_RUNTIME_CACHE:
+        return _JS_RUNTIME_CACHE[0]
+    candidates = [(BIN_DIR / f"deno{EXE}", " (bundled)")] if (BIN_DIR / f"deno{EXE}").is_file() else []
+    scripts_deno = Path(sysconfig.get_path("scripts")) / f"deno{EXE}"  # pip install "yt-dlp[deno]"
+    if scripts_deno.is_file():
+        candidates.append((scripts_deno, ""))
+    candidates += [(Path(p), "") for p in map(shutil.which, ("deno", "node", "bun")) if p]
+    found = None
+    for path, suffix in candidates:
+        try:
+            out = subprocess.run([str(path), "--version"], capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if out.returncode == 0 and out.stdout.strip():
+            version = out.stdout.strip().splitlines()[0].replace("deno ", "").split(" ")[0].lstrip("v")
+            found = f"{path.stem} {version}{suffix}"
+            break
+    _JS_RUNTIME_CACHE.append(found)
+    return found
+
+
+def find_ffmpeg() -> str | None:
+    bundled = BIN_DIR / f"ffmpeg{EXE}"
+    return str(bundled) if bundled.is_file() else shutil.which("ffmpeg")
 
 
 def best_thumbnail(info: dict) -> str | None:
@@ -432,6 +502,19 @@ def handle_user_error(exc):
     return jsonify({"error": str(exc)}), 400
 
 
+@app.before_request
+def require_app_header():
+    """Block other websites from driving this local server (CSRF).
+
+    Browsers only let a page from another origin send a custom header after a CORS
+    preflight, which this server never approves, so requiring one is enough.
+    """
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.path.startswith("/api/"):
+        if request.headers.get("X-YT2MP3") != "1":
+            return jsonify({"error": "Missing X-YT2MP3 header."}), 403
+    return None
+
+
 @app.get("/")
 def index():
     return send_from_directory(app.static_folder, "index.html")
@@ -440,7 +523,9 @@ def index():
 @app.get("/api/status")
 def api_status():
     return jsonify({
-        "ffmpeg": bool(shutil.which("ffmpeg")),
+        "ffmpeg": bool(find_ffmpeg()),
+        "js_runtime": find_js_runtime(),
+        "desktop": DESKTOP_MODE,
         "yt_dlp": yt_dlp.version.__version__,
         "cookies": COOKIES_FILE.is_file(),
         "max_concurrent": MAX_CONCURRENT,
@@ -609,14 +694,96 @@ def api_delete_cookies():
     return jsonify({"ok": True})
 
 
+@app.post("/api/heartbeat")
+def api_heartbeat():
+    global LAST_SEEN
+    LAST_SEEN = time.time()
+    return jsonify({"ok": True})
+
+
+@app.post("/api/quit")
+def api_quit():
+    if not DESKTOP_MODE:
+        return jsonify({"error": "Quit is only available in the desktop app."}), 400
+    threading.Timer(0.5, lambda: os._exit(0)).start()
+    return jsonify({"ok": True})
+
+
+def idle_exit_loop():
+    """Desktop mode: stop the background server once the browser tab is gone."""
+    while True:
+        time.sleep(30)
+        busy = any(j.status in ("queued", "running") for j in list(JOBS.values()))
+        if not busy and time.time() - LAST_SEEN > IDLE_EXIT_AFTER:
+            os._exit(0)
+
+
+def existing_instance(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/status", timeout=1.5) as r:
+            return "max_playlist_items" in json.loads(r.read())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def port_free(host: str, port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind((host, port))
+            return True
+        except OSError:
+            return False
+
+
+def random_port(host: str) -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((host, 0))
+        return s.getsockname()[1]
+
+
 def main():
-    purge_orphans()
-    threading.Thread(target=cleanup_loop, daemon=True).start()
+    global DESKTOP_MODE
+
+    # Windowed builds have no console: keep a log file instead of writing to nothing.
+    if sys.stdout is None or sys.stderr is None:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        log = open(DATA_DIR / "yt2mp3.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+        sys.stdout = sys.stdout or log
+        sys.stderr = sys.stderr or log
+
+    DESKTOP_MODE = FROZEN or "--desktop" in sys.argv
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8000"))
-    if not shutil.which("ffmpeg"):
-        print("WARNING: ffmpeg was not found on PATH - MP3 conversion will fail.")
-    print(f"YT2MP3 running on http://{host}:{port}")
+
+    if DESKTOP_MODE:
+        # Already running (e.g. double-clicked twice)? Just open it in the browser.
+        for p in range(port, port + 10):
+            if existing_instance(p):
+                print(f"YT2MP3 is already running at http://127.0.0.1:{p}/")
+                if not os.environ.get("YT2MP3_NO_BROWSER"):
+                    webbrowser.open(f"http://127.0.0.1:{p}/")
+                return
+        port = next((p for p in range(port, port + 10) if port_free(host, p)), None) or random_port(host)
+
+    purge_orphans()
+    threading.Thread(target=cleanup_loop, daemon=True).start()
+    if not find_ffmpeg():
+        print("WARNING: ffmpeg was not found - MP3 conversion will fail.")
+    if not find_js_runtime():
+        print("WARNING: no JavaScript runtime (deno/node/bun) found - YouTube downloads may fail. "
+              "Install with: pip install \"yt-dlp[default,deno]\"")
+    url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{port}/"
+    print(f"YT2MP3 is running at {url}")
+    if DESKTOP_MODE:
+        print("Your browser will open now. Keep this window open while converting; close it to quit.")
+        # Hide Flask's developer banner and per-request log lines from the user's console.
+        import logging
+        import flask.cli
+        logging.getLogger("werkzeug").setLevel(logging.ERROR)
+        flask.cli.show_server_banner = lambda *a, **k: None
+        threading.Thread(target=idle_exit_loop, daemon=True).start()
+        if not os.environ.get("YT2MP3_NO_BROWSER"):
+            threading.Timer(1.0, lambda: webbrowser.open(url)).start()
     app.run(host=host, port=port, threaded=True)
 
 
